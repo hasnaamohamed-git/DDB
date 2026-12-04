@@ -33,7 +33,3 @@ Direct to node 1: `postgresql://root@localhost:26257/defaultdb?sslmode=disable`
 Other nodes: ports 26258 (roach2), 26259 (roach3)
 Note: after Task 3, apps should connect through HAProxy instead.
 
-## Connection String (for the team)
-Direct to node 1: `postgresql://root@localhost:26257/defaultdb?sslmode=disable`
-Other nodes: ports 26258 (roach2), 26259 (roach3)
-Note: after Task 3, apps should connect through HAProxy instead.
