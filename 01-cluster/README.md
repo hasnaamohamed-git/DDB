@@ -27,3 +27,8 @@ Screenshots are in `screenshots/`.
 ![test 1](screenshots/06-test1.png)
 ![test 2](screenshots/07-test2.png)
 ![quorum loss](screenshots/08-quorum-loss.png)
+
+## Connection String (for the team)
+Direct to node 1: `postgresql://root@localhost:26257/defaultdb?sslmode=disable`
+Other nodes: ports 26258 (roach2), 26259 (roach3)
+Note: after Task 3, apps should connect through HAProxy instead.
