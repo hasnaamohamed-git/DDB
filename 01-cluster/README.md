@@ -17,3 +17,13 @@ docker exec roach1 ./cockroach node status --insecure --host=roach1:26257
 - Two nodes down: writes hang (no quorum). The pending write committed after quorum returned.
 
 Screenshots are in `screenshots/`.
+
+## Screenshots
+![node status](screenshots/01-node-status.png)
+![DB console](screenshots/02-db-console.png)
+![ranges and zone](screenshots/03-show-ranges-zone.png)
+![node down](screenshots/04-roach3-down.png)
+![node down status](screenshots/05-roach3-down-status.png)
+![test 1](screenshots/06-test1.png)
+![test 2](screenshots/07-test2.png)
+![quorum loss](screenshots/08-quorum-loss.png)
