@@ -32,6 +32,20 @@ services:
     volumes:
       - roach3-data:/cockroach/cockroach-data
 
+  haproxy:
+    image: haproxy:2.8
+    container_name: haproxy
+    ports:
+      - "26260:26257"
+      - "127.0.0.1:8404:8404"
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      - roach1
+      - roach2
+      - roach3
+    restart: unless-stopped
+    
 volumes:
   roach1-data:
   roach2-data:
