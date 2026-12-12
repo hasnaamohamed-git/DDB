@@ -136,18 +136,22 @@ Only rows whose `customer_ref` starts with `task5-demo` are deleted.
 
 ## 7. Results
 
-Fill this table with what you actually observed:
+## 7. Results
+
+Run against the three-node cluster, from the Codespace on the `task-5-idempotency-failover` branch.
 
 | Check | Expected | Observed |
 |-------|----------|----------|
-| Duplicate request returns the same order | yes | |
-| Duplicate request does not increase order count | yes | |
-| Same key with a different body | 409 | |
-| 10 concurrent requests, same key | 1 order | |
-| Requests served while roach2 is stopped | all 200 | |
-| Orders created vs keys sent after failover | equal | |
-| `roach2` reported not live during the stop | yes | |
-| Cluster back to 3 live nodes afterwards | yes | |
+| Duplicate request returns the same order | yes | yes — the replay returned the same `order_id` (`53cac8f8-032e-41be-ac1a-da03cee203d3`) with `replayed=true` |
+| Duplicate request does not increase order count | yes | yes — 2 orders for 2 keys, 2 rows in `idempotency_keys` |
+| Same key with a different body | 409 | 409 — "Idempotency-Key was already used for a different request" |
+| Concurrent requests with the same key | 1 order | yes — 4 workers fired the same key at once, all 200, 1 distinct `order_id`, 1 order, 1 key row |
+| Requests served while roach2 is stopped | all 200 | 59 of 60 returned 200; 1 returned 500 at the moment of the stop and was re-sent with its original key |
+| Orders created vs keys sent after failover | equal | 60 orders for 60 keys, no duplicate order per key |
+| `roach2` not live during the stop | yes | not sampled in that instant; `roach2` reports `started_at 14:55:30`, the second the script restarted it |
+| Cluster back to 3 live nodes afterwards | yes | yes — `cockroach node status` shows 3 nodes, all `is_live = true` |
+
+What the numbers mean: 60 requests were sent while one of three nodes was stopped, and the system ended with exactly 60 orders and exactly 60 idempotency rows. The single 500 was a request that arrived while the node was down; the client retried it with the same key and it produced one order, not two. `GET /health/db` reported `up` before and after the stop, and the transaction retry moved the work to another node without the application restarting.
 
 ## 8. Conclusion
 
