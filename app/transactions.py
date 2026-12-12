@@ -1,20 +1,53 @@
-
 import time
 import psycopg
 
-from app.db import get_connection
+from app.db import get_connection, rotate_node
 from decimal import Decimal
 
-def run_transaction(transaction_function, max_retries=5):
+# CockroachDB asks the client to retry the whole transaction.
+RETRYABLE_SQLSTATE = "40001"
+
+# Another request already stored this idempotency key.
+DUPLICATE_KEY_SQLSTATE = "23505"
+
+# SQLSTATE class 08 = connection exception (node down, connection reset).
+CONNECTION_ERROR_CLASS = "08"
+
+# The server is shutting down (for example "docker stop roach2").
+SERVER_SHUTDOWN_SQLSTATES = {"57P01", "57P02", "57P03"}
+
+
+def is_connection_error(error):
+    """
+    True when the error means the connection to the node is gone,
+    so the transaction has to be retried on another connection.
+    """
+    if isinstance(error, psycopg.OperationalError):
+        return True
+
+    sqlstate = getattr(error, "sqlstate", None) or ""
+
+    if sqlstate in SERVER_SHUTDOWN_SQLSTATES:
+        return True
+
+    return sqlstate.startswith(CONNECTION_ERROR_CLASS)
+
+
+def run_transaction(transaction_function, max_retries=5, max_connection_retries=8):
     """
     Run a transaction and retry if CockroachDB
     returns a serialization failure (SQLSTATE 40001).
+
+    A lost connection is retried as well: the transaction never committed,
+    so it is safe to run it again on the next node in the cluster.
     """
     if max_retries < 1:
-         raise ValueError("max_retries must be at least 1")
+        raise ValueError("max_retries must be at least 1")
 
+    serialization_attempts = 0
+    connection_attempts = 0
 
-    for attempt in range(max_retries):
+    while True:
         try:
             with get_connection() as conn:
                 with conn.transaction():
@@ -27,15 +60,43 @@ def run_transaction(transaction_function, max_retries=5):
                 return result
 
         except psycopg.Error as error:
-            if error.sqlstate != "40001":
-                raise
+            sqlstate = getattr(error, "sqlstate", None)
 
-            if attempt == max_retries - 1:
+            # A duplicate idempotency key means a concurrent request
+            # committed first. Retrying reads its stored response.
+            if sqlstate == DUPLICATE_KEY_SQLSTATE:
+                serialization_attempts += 1
+
+                if serialization_attempts >= max_retries:
+                    raise
+
+                time.sleep(0.1 * (2 ** (serialization_attempts - 1)))
+                continue
+
+            if sqlstate != RETRYABLE_SQLSTATE:
+                if not is_connection_error(error):
+                    raise
+
+                connection_attempts += 1
+
+                if connection_attempts >= max_connection_retries:
+                    raise
+
+                # The node that failed must not be used again right away.
+                # HAProxy needs a few seconds to mark a stopped node down,
+                # so the backoff is capped at 2 seconds instead of doubling
+                # without a limit.
+                rotate_node()
+                time.sleep(min(0.25 * (2 ** (connection_attempts - 1)), 2.0))
+                continue
+
+            serialization_attempts += 1
+
+            if serialization_attempts >= max_retries:
                 raise
 
             # Exponential backoff before retrying
-            time.sleep(0.1 * (2 ** attempt))
-
+            time.sleep(0.1 * (2 ** (serialization_attempts - 1)))
 
 
 def decrement_inventory(conn, store_id, product_id, quantity):
@@ -68,10 +129,6 @@ def decrement_inventory(conn, store_id, product_id, quantity):
         )
 
     return row[0]
-
-
-
-
 
 
 def create_order(conn, store_id, customer_ref, items):
@@ -164,6 +221,10 @@ def create_order(conn, store_id, customer_ref, items):
 def place_order(store_id, customer_ref, items):
     """
     Create an order with automatic transaction retries.
+
+    Kept unchanged for the Task 4 flow. The order endpoint now uses
+    place_order_once from app/idempotency.py, which calls create_order
+    inside the same retry loop and records the idempotency key.
     """
 
     return run_transaction(
