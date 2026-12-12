@@ -134,7 +134,6 @@ python demo/task5_demo.py reset
 
 Only rows whose `customer_ref` starts with `task5-demo` are deleted.
 
-## 7. Results
 
 ## 7. Results
 
