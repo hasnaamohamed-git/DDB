@@ -1,0 +1,87 @@
+
+name: HAProxy Integration Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  haproxy-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Docker Compose
+        run: docker compose config
+
+      - name: Start CockroachDB and HAProxy
+        run: docker compose up -d
+
+      - name: Wait for Database Nodes
+        run: sleep 20
+
+      - name: Initialize CockroachDB Cluster
+        run: |
+          docker compose exec -T roach1 \
+            cockroach init --insecure \
+            --host=roach1:26257
+
+      - name: Wait for Cluster
+        run: |
+          for i in {1..30}; do
+            if docker compose exec -T roach1 \
+              cockroach node status --insecure \
+              --host=roach1:26257; then
+              break
+            fi
+            sleep 3
+          done
+
+      - name: Verify HAProxy SQL Connectivity
+        run: |
+          docker compose exec -T haproxy \
+            sh -c 'echo "HAProxy container is running"'
+
+          docker compose exec -T roach1 \
+            cockroach sql --insecure \
+            --host=haproxy:26257 \
+            -e "SELECT 1;"
+
+      - name: Verify Backend Node Distribution
+        run: |
+          for i in {1..9}; do
+            docker compose exec -T roach1 \
+              cockroach sql --insecure \
+              --host=haproxy:26257 \
+              -e "SELECT crdb_internal.node_id();"
+          done
+
+      - name: Test Node Failure
+        run: |
+          docker compose stop roach2
+          sleep 12
+
+          docker compose exec -T roach1 \
+            cockroach sql --insecure \
+            --host=haproxy:26257 \
+            -e "SELECT 1;"
+
+      - name: Test Node Recovery
+        run: |
+          docker compose start roach2
+          sleep 10
+
+          docker compose ps
+
+      - name: Show HAProxy Logs
+        if: always()
+        run: docker compose logs haproxy
+
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v
